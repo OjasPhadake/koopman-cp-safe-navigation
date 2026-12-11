@@ -1,0 +1,783 @@
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme[progressbar=frametitle,numbering=fraction,block=fill]{metropolis}
+\usepackage{amsmath,amssymb,bm,mathtools}
+\usepackage{booktabs,multirow}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,fit,backgrounds,decorations.pathreplacing}
+\usepackage{pgfplots}
+\usepackage[export]{adjustbox}
+\pgfplotsset{compat=1.17}
+
+\usepackage{xcolor}
+
+% ---------------------------------------------------------------- colours
+\definecolor{iitm}{HTML}{7A1F2B}
+\definecolor{accent}{HTML}{1F6FB2}
+\definecolor{good}{HTML}{2E7D32}
+\definecolor{bad}{HTML}{C62828}
+\definecolor{warn}{HTML}{EF6C00}
+\setbeamercolor{frametitle}{bg=iitm}
+\setbeamercolor{progress bar}{fg=accent}
+\setbeamercolor{title separator}{fg=accent}
+\setbeamercolor{alerted text}{fg=bad}
+\setbeamercolor{block title}{bg=accent!15,fg=black}
+\setbeamercolor{block body}{bg=accent!5}
+\setbeamercolor{block title alerted}{bg=bad!15,fg=black}
+\setbeamercolor{block body alerted}{bg=bad!5}
+\setbeamercolor{block title example}{bg=good!15,fg=black}
+\setbeamercolor{block body example}{bg=good!5}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\K}{\mathcal{K}}
+\newcommand{\F}{\mathcal{F}}
+\newcommand{\X}{\mathcal{X}}
+\newcommand{\Q}{Q_{1-\alpha}}
+\newcommand{\norm}[1]{\left\lVert #1\right\rVert}
+\newcommand{\good}[1]{\textcolor{good}{#1}}
+\newcommand{\bad}[1]{\textcolor{bad}{#1}}
+\newcommand{\hl}[1]{\textcolor{accent}{\textbf{#1}}}
+% Paper figure if present in figs/, otherwise a grey placeholder box.
+% Usage: \paperfig{<figure number>}{<height>}
+\newcommand{\paperfig}[2]{%
+  \IfFileExists{figs/paper_figure_#1.png}%
+    {\includegraphics[height=#2,width=\linewidth,keepaspectratio]{figs/paper_figure_#1.png}}%
+    {\fcolorbox{gray}{gray!10}{\parbox[c][#2][c]{0.9\linewidth}{\centering\color{gray}\small Paper Fig.~#1 goes here\\[2pt]\scriptsize(add \texttt{figs/paper\_figure\_#1.png})}}}}
+% Part of a paper figure, cropped by fractions of its height.
+% Usage: \paperfigpart{<fig no>}{<fraction cut from bottom>}{<fraction cut from top>}{<height>}
+\newcommand{\paperfigpart}[4]{%
+  \IfFileExists{figs/paper_figure_#1.png}%
+    {\adjincludegraphics[height=#4,trim={0 {#2\height} 0 {#3\height}},clip]{figs/paper_figure_#1.png}}%
+    {\fcolorbox{gray}{gray!10}{\parbox[c][#4][c]{0.9\linewidth}{\centering\color{gray}\scriptsize Paper Fig.~#1 (part)\\add \texttt{figs/paper\_figure\_#1.png}}}}}
+\newcommand{\paperref}[1]{\hfill{\scriptsize\textcolor{gray}{[paper #1]}}}
+
+\title{Safe Navigation with Koopman Operators\\and Conformal Prediction}
+\subtitle{Reproduction, analysis and extensions of Liang, Yang, Cai \& Vasile (ACC, arXiv:2504.00352)}
+\author{Ojas Phadake}
+\institute{EE6434: Data-Driven Control and Learning \\ Indian Institute of Technology Madras}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+\section{Motivation}
+
+
+\begin{frame}{Why is this hard?}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\textbf{Goal:} a robot drives to targets among \hl{moving obstacles}, but we \hl{do not know its equations}. We only have recorded data.
+
+\vspace{0.6em}
+\begin{itemize}
+  \item To plan safely we use \textbf{MPC}: plan a short trajectory with a model, apply the first step, repeat.
+  \item A learned \textbf{nonlinear} model makes MPC slow and unreliable.
+  \item \textbf{Every learned model is wrong.} A plan that just grazes an obstacle makes the real robot hit it.
+\end{itemize}
+\column{0.5\textwidth}
+\begin{alertblock}{Two questions}
+\begin{enumerate}
+\item How do we make MPC \textbf{fast}?
+\item How do we stay \textbf{safe} even though the model is wrong?
+\end{enumerate}
+\end{alertblock}
+\vspace{0.5em}
+\begin{exampleblock}{The paper's answer}
+(1) \textbf{Koopman}: turn the model linear.\\
+(2) \textbf{Conformal prediction}: measure how wrong the model is, and keep that much extra distance from obstacles.
+\end{exampleblock}
+\end{columns}
+\end{frame}
+
+
+\begin{frame}{Problem statement}
+Unknown discrete-time dynamics and a dataset of transitions:
+\[
+x_{k+1}=f(x_k,u_k),\qquad x\in\X\subset\R^n,\ u\in\mathcal{U}\subset\R^m,\qquad
+\mathcal{D}=\{(x_i,u_i,x_i^+)\}_{i=1}^{M}.
+\]
+Find inputs $u_0,\dots,u_{N-1}$ such that \paperref{eq.\ (2)}
+\[
+\norm{x_N-x_{\text{target}}}\le\delta,\qquad x_k\in\F=\{x:h(x)>0\}\quad\forall k,
+\]
+with $\F$ the (time-varying) free space.
+
+\vspace{0.5em}
+\begin{columns}[T]
+\column{0.55\textwidth}
+\textbf{Experiment Test: discrete unicycle} ($dt=0.1$\,s)
+\[
+\begin{aligned}
+p^x_{k+1}&=p^x_k+dt\,v_k\cos\theta_k\\
+p^y_{k+1}&=p^y_k+dt\,v_k\sin\theta_k\\
+\theta_{k+1}&=\theta_k+dt\,\omega_k
+\end{aligned}
+\]
+\column{0.42\textwidth}
+\vspace{0.5em}
+State $x=(p^x,p^y,\theta)$, input $u=(v,\omega)$.\\[0.5em]
+The nonlinearity is the product $v\cos\theta$. 
+\end{columns}
+
+\end{frame}
+
+\begin{frame}{The method in one picture}
+\centering
+\begin{tikzpicture}[node distance=0.5cm and 0.8cm, box/.style={draw,rounded corners,align=center,minimum height=1.1cm,text width=3.3cm,font=\small}, >=Stealth]
+\node[box,fill=accent!12] (data) {Dataset $\mathcal{D}$\\$(x_k,u_k,x_{k+1})$};
+\node[box,fill=accent!12,right=of data] (koop) {\textbf{Koopman}\\lift $z=g(x)$,\\$z^+=Az+Bu$};
+\node[box,fill=accent!12,right=of koop] (cp) {\textbf{Conformal}\\scores $\to Q_{1-\alpha}$\\margin $\Delta=L\,Q_{1-\alpha}$};
+\node[box,fill=good!12,below=1.4cm of data] (rg) {\textbf{Reference generator}\\waypoint $p_{\text{ref}}$};
+\node[box,fill=good!12,right=of rg] (mpc) {\textbf{Linear MPC (QP)}\\tightened\\obstacle constraints};
+\node[box,fill=good!12,right=of mpc] (plant) {Real robot\\$x_{k+1}=f(x_k,u_k)$};
+\draw[->,thick] (data)--(koop); \draw[->,thick] (koop)--(cp);
+\draw[->,thick] (rg)--(mpc); \draw[->,thick] (mpc)--node[above,font=\scriptsize]{$u_k$}(plant);
+\draw[->,thick] (plant.south) -- ++(0,-0.45) -| node[pos=0.25,below,font=\scriptsize]{measure $x_k$ and obstacles} (rg.south);
+\draw[->,dashed,thick] (cp.south) -- ++(0,-0.45) -| ([xshift=4mm]mpc.north);
+\draw[->,dashed,thick] ([xshift=-5mm]koop.south) -- ([xshift=-5mm]mpc.north);
+\node[font=\bfseries\small,above=0.1cm of koop] {Offline};
+\node[font=\bfseries\small,below=1.0cm of mpc] {Online, every time step};
+\end{tikzpicture}
+\end{frame}
+
+
+\begin{frame}{Outline}
+\begin{enumerate}
+\item Koopman operators: making the model linear
+\item Conformal prediction: how wrong is the model?
+\item The method: bigger obstacles, fast MPC, a guiding waypoint
+\item Implementation
+\item Replicating the paper's four experiments
+\item Limitations and conclusions
+\end{enumerate}
+\end{frame}
+
+
+\section{Koopman operators}
+
+\begin{frame}{Observables and the Koopman operator}
+Instead of the state, track \hl{functions of the state} (observables) $\psi:\X\to\R$, e.g.\ $p^x$, $\cos\theta$, $\norm{x}^2$.
+
+
+\begin{block}{Definition (autonomous system $x_{k+1}=f(x_k)$)}
+\[
+(\K\psi)(x)=\psi\big(f(x)\big)\qquad\text{i.e.}\qquad \K\psi=\psi\circ f,
+\]
+so along any trajectory $\psi(x_{k+1})=(\K\psi)(x_k)$.
+\end{block}
+
+
+\textbf{$\K$ is linear, even when $f$ is not:}
+\[
+\K(a_1\psi_1+a_2\psi_2)(x)=a_1\psi_1(f(x))+a_2\psi_2(f(x))=a_1(\K\psi_1)(x)+a_2(\K\psi_2)(x).
+\]
+
+\begin{exampleblock}{The trade}
+Nonlinear and finite-dimensional on states $\;\longrightarrow\;$ \textbf{linear} but \textbf{infinite-dimensional} on observables. In practice we choose a finite set of observables on which the linear picture is approximately closed.
+\end{exampleblock}
+\end{frame}
+
+
+
+\begin{frame}{Learning the linear model from data (EDMD)}
+\begin{columns}[T]
+\column{0.55\textwidth}
+\textbf{Method:}
+\begin{enumerate}
+\item Choose a list of features $g(x)$, e.g.\ $(p^x,\,p^y,\,\theta,\,\cos\theta,\,\sin\theta,\dots)$.
+\item Turn every data point into features: $z_k=g(x_k)$.
+\item Find the matrices $A,B$ that best fit
+\[
+z_{k+1}\approx A z_k+B u_k .
+\]
+\end{enumerate}
+Step 3 is \hl{ordinary least squares}, the same as linear regression:
+\[
+\min_{A,B}\ \sum_k \norm{z_{k+1}-Az_k-Bu_k}^2 .
+\]
+\column{0.42\textwidth}
+\footnotesize
+\begin{block}{In general}
+\begin{itemize}
+\item Usually no finite feature set is exactly linear: we take the best approximation.
+\item The \hl{residual is the model error}, which conformal prediction will bound.
+\end{itemize}
+\end{block}
+\begin{block}{Practical points}
+\begin{itemize}
+\item Need \textbf{varied data}.
+\item Keep the \textbf{state itself} among the features, so the position is read straight out of $z$.
+\end{itemize}
+\end{block}
+\end{columns}
+\end{frame}
+
+
+
+\begin{frame}{Deep Koopman: let a neural network pick the features}
+\begin{columns}[c]
+\column{0.42\textwidth}
+\centering
+\begin{tikzpicture}[>=Stealth, every node/.style={font=\small}]
+\node[draw,rounded corners,fill=accent!10] (x) at (0,0) {$x_k$};
+\node[draw,rounded corners,fill=accent!20] (enc) at (1.6,0) {encoder};
+\node[draw,rounded corners,fill=good!10] (z) at (3.3,0) {$z_k$};
+\node[draw,rounded corners,fill=good!10] (zp) at (3.3,-1.6) {$z_{k+1}$};
+\node[draw,rounded corners,fill=accent!20] (dec) at (1.6,-1.6) {decoder};
+\node[draw,rounded corners,fill=accent!10] (xp) at (0,-1.6) {$\hat x_{k+1}$};
+\draw[->] (x)--(enc); \draw[->] (enc)--(z);
+\draw[->] (z)--node[right]{$Az+Bu$}(zp);
+\draw[->] (zp)--(dec); \draw[->] (dec)--(xp);
+\end{tikzpicture}
+\column{0.55\textwidth}
+\begin{itemize}
+\item Hand-picking features is hard, so the paper \textbf{learns} them: an encoder maps $x\to z$, the linear model steps $z$ forward, a decoder maps back.
+\item \textbf{Training} (encoder, decoder, $A$, $B$ together): encoding then decoding must give back the state, the features must evolve linearly, and predictions several steps ahead must match the data.
+\item Paper: 11 features for our 3-dimensional state.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+
+\section{Conformal prediction}
+
+
+\begin{frame}{Conformal prediction}
+\begin{columns}[T]
+\column{0.55\textwidth}
+\begin{enumerate}
+\item The model predicts the next position, but it is always a bit off: the Koopman model uses a finite set of features (an approximation), and the real robot has noise.
+\item Run the robot many times and \hl{record the error} each time.
+\item \textbf{Sort} the errors.
+\item Pick the error that \hl{98\% of them are below}. Call it $Q$.
+\item Next time, the model will be off by \textbf{at most $Q$}, with probability 98\%.
+\end{enumerate}
+% \vspace{0.4em}
+% \begin{exampleblock}{That is the whole method}
+% No assumption about the shape of the noise, and it works with any model.
+% \end{exampleblock}
+\column{0.42\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.9]
+\draw[->] (0,0) -- (4.6,0) node[below left,font=\scriptsize] {error [cm]};
+\foreach \x in {0.2,0.35,0.5,0.6,0.7,0.8,0.95,1.05,1.2,1.3,1.45,1.6,1.8,1.95,2.2,2.4,2.7,3.0,3.6,4.2}
+  \fill[accent] (\x,0.25) circle (2.2pt);
+\draw[bad,very thick,dashed] (3.3,-0.1) -- (3.3,1.1) node[above,font=\scriptsize] {$Q$};
+\draw[decorate,decoration={brace,amplitude=4pt}] (0.15,0.5) -- (3.25,0.5) node[midway,above=4pt,font=\scriptsize] {98\% of errors};
+\end{tikzpicture}
+\vspace{0.5em}
+
+\small In our project: 400 recorded errors, $Q\approx 7$\,cm.
+\vspace{0.4em}
+\begin{exampleblock}{That is the whole method}
+No assumption about the shape of the noise, and it works with any model.
+\end{exampleblock}
+\end{columns}
+\end{frame}
+
+
+
+\begin{frame}{The recipe in symbols \paperref{Prop.\ 1}}
+\begin{enumerate}
+\item \textbf{Errors (scores)} on $n$ runs the model was \emph{not} trained on: $\ s_i=\norm{x_i-\hat x_i}$.
+\item \textbf{Sort} them: $s_{(1)}\le s_{(2)}\le\dots\le s_{(n)}$.
+\item \textbf{Pick}
+\[
+\boxed{\ Q_{1-\alpha}=s_{(\lceil (n+1)(1-\alpha)\rceil)}\ }
+\qquad\text{($\alpha=0.02$ for 98\%)}
+\]
+\end{enumerate}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\begin{block}{Why $n+1$?}
+A tiny correction: it counts the new run as one more member of the list.
+\end{block}
+\column{0.46\textwidth}
+\begin{block}{How many runs?}
+Need $n\ge 1/\alpha-1$. For 98\%: at least 49. I used 400.
+\end{block}
+\end{columns}
+\vspace{0.4em}
+\textbf{Example:} $n=400$, 98\% $\Rightarrow\lceil 401\times0.98\rceil=393$, so $Q$ is the 393rd smallest of the 400 errors.
+\end{frame}
+
+\begin{frame}{Why does it work? \paperref{Prop.\ 1}}
+\small
+\begin{block}{The one assumption: exchangeability}
+The scores $s_1,\dots,s_{n+1}$ are \textbf{exchangeable} if reordering them does not change their joint distribution:
+$(s_1,\dots,s_{n+1})\overset{d}{=}(s_{\pi(1)},\dots,s_{\pi(n+1)})$ for every permutation $\pi$.
+In words: the new run is ``\textbf{just like}'' the recorded runs, and no score is special.
+That is why the errors come from \hl{different runs}: errors at neighbouring steps of the same run are correlated, so they are not interchangeable.
+\end{block}
+\begin{columns}[T]
+\column{0.55\textwidth}
+\begin{block}{Proposition 1}
+If $s_1,\dots,s_{n+1}$ are exchangeable, then
+\[
+\Prob\big(s_{n+1}\le Q_{1-\alpha}\big)\ \ge\ 1-\alpha .
+\]
+\end{block}
+\textbf{Intuition:} the new error is \hl{equally likely to land anywhere} in the sorted list of $n+1$ errors, so the chance it lands above position 393 of 401 is only about 2\%.
+\column{0.42\textwidth}
+\begin{alertblock}{Read the fine print}
+\begin{itemize}
+\item 98\% is an \textbf{average} over many runs.
+\item It holds for \textbf{one step} ahead.
+\item It fails if test runs differ from the recorded ones.
+\end{itemize}
+\end{alertblock}
+\end{columns}
+\end{frame}
+
+
+
+\begin{frame}{Where do the recorded errors come from?}
+\begin{itemize}
+\item \textbf{Paper:} run the learned model inside a control loop like the real one (``deployment-like'') and record \textbf{one-step} prediction errors.
+\item \textbf{Me:} 400 independent runs with random starts, goals and moving obstacles; \hl{one error per run}, taken at a random time.
+\end{itemize}
+\vspace{0.5em}
+\begin{block}{Why only one error per run?}
+Errors at neighbouring time steps of the same run are similar to each other, so they are not ``just like'' independent samples. Taking one per run keeps the assumption honest.
+\end{block}
+\end{frame}
+
+
+\section{The method}
+
+
+\begin{frame}{The key step: make obstacles bigger by $Q$}
+\begin{columns}[c]
+\column{0.55\textwidth}
+\begin{itemize}
+\item With 98\% probability, the real robot is within $Q$ of where the model predicts.
+\item So \hl{inflate every obstacle by $Q$} and plan with the model.
+\item If the \emph{predicted} position stays outside the inflated obstacle, the \emph{real} position stays outside the real obstacle, with probability 98\%.
+\end{itemize}
+\begin{block}{Paper Theorem 1, in one line}
+Margin $\Delta=L\cdot Q$, where $L$ measures how fast the distance-to-obstacle can change. For circles and straight walls, $L=1$, so $\Delta=Q$.
+\end{block}
+\column{0.42\textwidth}
+\centering
+\begin{tikzpicture}[scale=1.05]
+\fill[bad!15] (0,0) circle (0.9); \draw[bad,thick] (0,0) circle (0.9);
+\node[font=\small] at (0,0) {obstacle};
+\draw[dashed,accent,thick] (0,0) circle (1.45);
+\node[accent,font=\scriptsize] at (1.3,1.25) {inflated by $Q$};
+\fill (1.95,-0.55) circle (1.5pt) node[right,font=\scriptsize]{prediction};
+\draw[good,thick] (1.95,-0.55) circle (0.5);
+\node[good,font=\scriptsize] at (1.95,-1.25) {real robot is in here};
+\end{tikzpicture}
+\end{columns}
+\end{frame}
+
+\begin{frame}{From prediction error to a safety margin}
+Safe set $\F=\{x:h(x)>0\}$, e.g.\ a disc obstacle: $h(x)=\norm{p-o}-r$. Assume $h$ is \hl{$L$-Lipschitz}:
+\ $|h(x)-h(x')|\le L\norm{x-x'}$ for all $x,x'$.
+\begin{columns}[T]
+\column{0.58\textwidth}
+\begin{block}{Theorem (paper Thm.\ 1)}
+Let $\Delta=L\Q+\epsilon$. If $h(\hat x)\ge\Delta$ and $\norm{x-\hat x}\le\Q$, then $x\in\F$.
+\end{block}
+\textbf{Proof.} Lipschitz gives $h(x)\ge h(\hat x)-L\norm{x-\hat x}\ge L\Q+\epsilon-L\Q=\epsilon>0.\ \square$
+
+\vspace{0.4em}
+\textbf{For our obstacles} (discs and straight walls) $L=1$, so $\Delta=\Q$.
+\column{0.38\textwidth}
+\centering
+\begin{tikzpicture}[scale=1.05]
+\fill[bad!15] (0,0) circle (0.9); \draw[bad,thick] (0,0) circle (0.9);
+\node[font=\small] at (0,0) {obstacle};
+\draw[dashed,accent,thick] (0,0) circle (1.45);
+\node[accent,font=\scriptsize] at (1.45,1.15) {$h=\Delta$};
+\node[bad,font=\scriptsize] at (-1.2,-0.55) {$h=0$};
+\fill (1.95,-0.55) circle (1.5pt) node[right,font=\scriptsize]{$\hat x$};
+\draw[good,thick] (1.95,-0.55) circle (0.5);
+\node[good,font=\scriptsize] at (1.95,-1.25) {radius $\Q$};
+\end{tikzpicture}
+\end{columns}
+\vspace{0.3em}
+\textbf{With CP:} $\Prob\big(\hat x\in\F_\Delta,\ x\notin\F\big)\le\alpha$, a \hl{per-step} probabilistic safety guarantee.
+\end{frame}
+
+\begin{frame}{Replace circles by straight walls}
+\begin{columns}[c]
+\column{0.55\textwidth}
+\begin{itemize}
+\item ``Stay outside a circle'' makes the optimisation hard (nonconvex).
+\item Replace each obstacle by a \hl{straight wall} (a half-space) facing the robot, placed at distance $r+\Delta$ from the centre.
+\item Staying behind the wall guarantees staying outside the inflated circle.
+\item Moving obstacles: predict where each will be at every future step (constant velocity) and place a wall there.
+\end{itemize}
+\column{0.42\textwidth}
+\centering
+\begin{tikzpicture}[scale=1.0]
+\fill[bad!15] (0,0) circle (0.8); \draw[bad,thick] (0,0) circle (0.8);
+\draw[dashed,accent] (0,0) circle (1.2);
+\fill (2.2,0.9) circle (1.5pt) node[above right,font=\scriptsize]{robot};
+\coordinate (T) at ($(0,0)!1.2cm!(2.2,0.9)$);
+\draw[->,thick] (0,0) -- (T);
+\draw[good,very thick] ($(T)!1.6cm!90:(0,0)$) -- ($(T)!1.6cm!-90:(0,0)$);
+\node[good,font=\scriptsize] at (2.5,-0.6) {wall: robot stays this side};
+\end{tikzpicture}
+\end{columns}
+\end{frame}
+
+
+
+\begin{frame}{The controller: MPC in the lifted space \paperref{eq.\ (6)}}
+At each time $k$, with $z_{k|k}=g(x_k)$, plan $N=10$ steps ahead:
+\[
+\begin{aligned}
+\min_{z,\,u}\ \ &\sum_{i=0}^{N-1}\norm{z_{k+i|k}-\bar z_k}_Q^2+\norm{u_{k+i|k}}_R^2 &&\text{track the reference, small inputs}\\
+\text{s.t.}\ \ &z_{k+i+1|k}=Az_{k+i|k}+Bu_{k+i|k} &&\text{linear Koopman model}\\
+&h\big(\hat x_{k+i|k}\big)\ge\Delta,\quad \hat x_{k+i|k}=g^{-1}(z_{k+i|k}) &&\text{tightened safety}\\
+&u_{k+i|k}\in\mathcal{U} &&\text{input limits}
+\end{aligned}
+\]
+\begin{exampleblock}{Why this is fast}
+With $h$ replaced by straight walls, every constraint is linear and the cost is quadratic: a \textbf{quadratic program (QP)}, one best answer in about \textbf{2\,ms}. Apply $u_{k|k}$, measure, repeat.
+\end{exampleblock}
+\end{frame}
+
+
+
+\begin{frame}{Soft constraints: never leave the robot without a command \paperref{eqs.\ (7)--(9)}}
+\begin{itemize}
+\item Because of noise, the real robot sometimes ends up \textbf{inside the safety margin}: still safe, but the ``stay behind the wall'' rule is already broken.
+\item The optimiser then finds \bad{no solution}, and the robot has no command.
+\item \textbf{Fix:} allow a small, heavily penalised violation (a ``slack''). The optimiser uses it only when it has no other choice.
+\end{itemize}
+\vspace{0.4em}
+\begin{alertblock}{Trade-off}
+While the slack is in use, the 98\% guarantee does not hold. This happens rarely, but exactly when the robot is close to an obstacle.
+\end{alertblock}
+\end{frame}
+
+
+\begin{frame}{The reference generator \paperref{Sec.\ III-B}}
+\begin{columns}[T]
+\column{0.52\textwidth}
+\textbf{Why:} soft constraints only push back \emph{after} the prediction enters the margin, and the half-spaces are myopic. With the goal behind an obstacle, MPC can zig-zag or stall.
+
+\vspace{0.4em}
+\textbf{Paper:} a higher layer with a single-integrator model $p^+=p+dt\,u$ gives directional guidance that accounts for $\Delta$. \bad{The exact algorithm is not given.}
+\column{0.45\textwidth}
+\begin{block}{My implementation (sampling-based)}
+\begin{enumerate}
+\item Sample 72 waypoints on a circle of radius $v_{\max}N\,dt$.
+\item Discard those whose straight path meets an obstacle inflated by $r+\Delta$ (obstacles moving at constant velocity).
+\item Pick the one closest to the goal, with a small turning penalty.
+\end{enumerate}
+\end{block}
+\end{columns}
+\vspace{0.4em}
+Targets are visited in order; switch when $\norm{p_k-p_g}\le\delta$.
+\end{frame}
+
+\begin{frame}{Complete algorithm \paperref{Alg.\ 1}}
+\small
+\begin{columns}[T]
+\column{0.47\textwidth}
+\textbf{Offline}
+\begin{enumerate}
+\item Learn $g$, $A$, $B$ (EDMD or deep Koopman).
+\item Collect calibration data in a deployment-like closed loop.
+\item Scores $s_i$; quantile $\Q$.
+\item Margin $\Delta=L\Q$ ($L=1$).
+\end{enumerate}
+\column{0.5\textwidth}
+\textbf{Online, every step $k$}
+\begin{enumerate}
+\item Measure $x_k$; lift $z_k=g(x_k)$.
+\item Predict obstacle positions over the horizon.
+\item Build the half-spaces.
+\item Reference generator (RG): 72 waypoints on a circle of radius $v_{\max}N\,dt$; drop blocked ones; $p_{\text{ref}}\gets$ closest to goal.
+\item Solve the soft-constrained QP.
+\item Apply $u_0^\star$; switch target if reached.
+\end{enumerate}
+\end{columns}
+\vspace{0.2em}
+\begin{exampleblock}{Guarantee, stated precisely}
+Under exchangeability, at every step where the hard constraint holds,\quad
+$\Prob\big(\hat x_{k+1|k}\in\F_\Delta,\ x_{k+1}\notin\F\big)\le\alpha$.
+\end{exampleblock}
+\end{frame}
+
+\section{Implementation}
+
+\begin{frame}{Implementation overview}
+No code was released, so I wrote the whole pipeline from scratch in Python.
+\begin{columns}[T]
+\column{0.5\textwidth}
+\begin{itemize}
+\item \textbf{Models:} EDMD with 11 features (including heading terms) and the paper's deep Koopman in JAX (11 features, small neural networks).
+\item \textbf{MPC:} CVXPY, compiled once, solved with OSQP (paper: Gurobi). Horizon $N=10$.
+\item \textbf{Calibration:} 400 closed-loop episodes, one score each.
+\end{itemize}
+\column{0.46\textwidth}
+\begin{block}{Simulation setup}
+\begin{itemize}
+\item Unicycle, $dt=0.1$\,s, $|v|\le1$, $|\omega|\le2$
+\item Data: 200--400 trajectories $\times$ 50 steps, random smooth inputs
+\item \textbf{Actuator noise} $\sigma_v=0.3$, $\sigma_\omega=0.5$
+\item Moving discs, $r\in[0.25,0.4]$\,m, speed $0.3$\,m/s, bouncing in a $6\times6$\,m arena
+\end{itemize}
+\end{block}
+\end{columns}
+\vspace{0.3em}
+\scriptsize Noise was added because, with model error alone, the bilinear margin is a few millimetres and confidence levels make no visible difference. The paper's Prop.~1 also allows stochastic measurements.
+\end{frame}
+
+
+\begin{frame}{One fix I needed: the robot moves where it faces}
+\begin{columns}[c]
+\column{0.55\textwidth}
+\begin{tikzpicture}
+\begin{axis}[ybar, width=\linewidth, height=5.2cm, bar width=9pt,
+  symbolic x coords={1-step,5-step,10-step}, xtick=data,
+  ylabel={median position error [cm]}, ymin=0, ymax=34,
+  legend style={font=\scriptsize, at={(0.5,1.03)}, anchor=south, legend columns=2},
+  nodes near coords, nodes near coords style={font=\tiny},
+  enlarge x limits=0.25, tick label style={font=\small}]
+\addplot[fill=bad!70] coordinates {(1-step,5.1) (5-step,17.9) (10-step,31.0)};
+\addplot[fill=good!70] coordinates {(1-step,0.0) (5-step,0.1) (10-step,0.4)};
+\legend{paper's model form, with heading terms}
+\end{axis}
+\end{tikzpicture}
+\column{0.42\textwidth}
+\small
+\begin{itemize}
+\item The robot moves by $v\cos\theta$, $v\sin\theta$: \hl{speed times heading}.
+\item The paper's $z^+=Az+Bu$ uses a \textbf{fixed} $B$, so it cannot know which way the robot faces: 5\,cm error per step, never reaches the goal.
+\item \textbf{Fix} (bilinear Koopman): let the input multiply the features,
+\[
+z^+=Az+B(z)\,u,\quad B(z)=\big[B_1z\ \ B_2z\big].
+\]
+Almost exact. $B(z)$ is evaluated along the previous plan, so MPC stays a QP.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+
+\section{Replicating the experiments}
+
+\begin{frame}{Experiment 1: navigation among moving obstacles \paperref{Fig.\ 2}}
+\begin{columns}[T]
+\column{0.49\textwidth}
+\centering\textbf{Paper}\\[3pt]
+\paperfig{2}{0.6\textheight}\\[1pt]
+{\tiny Liang et al., ACC 2026, Fig.~2}
+\column{0.49\textwidth}
+\centering\textbf{This work}\\[3pt]
+\includegraphics[height=0.6\textheight]{figs/fig2_navigation.png}
+\end{columns}
+\vspace{0.3em}
+\small Start $(-2,-2)$, four sequential targets, four moving obstacles, confidence 98\% ($\Q=7.4$\,cm): \good{all targets reached, no collisions}, median QP solve \textbf{2.4\,ms}.
+\end{frame}
+
+\begin{frame}{Experiment 2: effect of the confidence level \paperref{Fig.\ 3}}
+\begin{columns}[T]
+\column{0.49\textwidth}
+\centering\textbf{Paper}\\[3pt]
+\paperfig{3}{0.52\textheight}\\[1pt]
+{\tiny Liang et al., ACC 2026, Fig.~3}
+\column{0.49\textwidth}
+\centering\textbf{This work (deep Koopman)}\\[3pt]
+\includegraphics[width=\linewidth,height=0.52\textheight,keepaspectratio]{figs/fig3_deep_koopman.png}
+\end{columns}
+\vspace{0.3em}
+\small Distance to the nearest obstacle (below 0 = collision). Margins $\Q$: 10.4 / 3.1 / 1.3 / 0\,cm at 98 / 50 / 10 / 0\%.
+\good{No collisions at 98\%}; at \bad{0\%: 22 collision steps}, up to 11\,cm deep, task not finished.
+\end{frame}
+
+\begin{frame}{Monte Carlo: 100 random episodes per setting}
+\begin{columns}[c]
+\column{0.56\textwidth}
+\begin{tikzpicture}
+\begin{axis}[ybar, width=\linewidth, height=5.6cm, bar width=9pt,
+  symbolic x coords={98\%,50\%,10\%,0\%}, xtick=data,
+  ylabel={episodes with a collision [\%]}, ymin=0, ymax=25,
+  xlabel={confidence level $1-\alpha$},
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  legend style={font=\scriptsize, at={(0.5,1.03)}, anchor=south, legend columns=2},
+  enlarge x limits=0.2, tick label style={font=\small}]
+\addplot[fill=good!70] coordinates {(98\%,0) (50\%,3) (10\%,9) (0\%,11)};
+\addplot[fill=warn!70] coordinates {(98\%,2) (0\%,21)};
+\legend{Bilinear EDMD, Deep Koopman}
+\end{axis}
+\end{tikzpicture}
+\column{0.42\textwidth}
+\small
+Random start, goal and 4 moving obstacles; same 100 scenes and noise seeds for every setting.
+\begin{itemize}
+\item Collisions fall \hl{monotonically} as confidence rises.
+\item Bilinear at 98\%: \good{0\% collisions}, 100\% success.
+\item Deep at 98\%: 2\% collisions, 97\% success; its larger error and decoder linearisation leave some risk.
+\item Collisions are shallow and brief: $\le$0.5\% of time steps.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Experiment 3: the reference generator \paperref{Fig.\ 4}}
+\begin{columns}[c]
+\column{0.74\textwidth}
+\centering
+\begin{tabular}{@{}c@{\hspace{6pt}}c@{}}
+\textbf{Paper} & \textbf{This work}\\[2pt]
+\paperfigpart{4}{0.53}{0}{0.355\textheight} &
+\includegraphics[height=0.355\textheight,keepaspectratio]{figs/fig4_ours_traj.png}\\[2pt]
+\paperfigpart{4}{0}{0.47}{0.355\textheight} &
+\includegraphics[height=0.355\textheight,keepaspectratio]{figs/fig4_ours_clear.png}\\
+\multicolumn{2}{@{}l@{}}{\tiny Left: Liang et al., ACC 2026, Fig.~4}
+\end{tabular}
+\column{0.24\textwidth}
+\small
+\textbf{Setup:} goal behind one obstacle; walls built from the current position (as in the paper).
+
+\vspace{0.6em}
+\textbf{Top:} trajectories.\\
+\textbf{Bottom:} distance to the obstacle.
+
+\vspace{0.6em}
+\textbf{Soft constraints only:} \bad{stalls} in front of the obstacle.
+
+\vspace{0.4em}
+\textbf{With RG:} smooth detour, \good{2.1\,s}.
+\end{columns}
+\end{frame}
+
+
+
+\section{Conclusions}
+
+
+
+
+
+\begin{frame}{Limitations}
+\begin{enumerate}
+\item \textbf{One step only:} the 98\% covers the next step, not the whole 10-step plan (backup slide).
+\item \textbf{Per step, on average:} 2\% risk per step adds up over a long trip; it is not ``98\% of trips are safe''.
+\item \textbf{Slack in use} $\Rightarrow$ no guarantee at that moment.
+\item \textbf{``Just like'' assumption:} the real loop (with bigger obstacles) visits slightly different situations from the recorded runs.
+\item \textbf{Obstacle motion} predictions are not covered by $Q$, only the robot's own model error.
+\end{enumerate}
+\vspace{0.5em}
+\begin{exampleblock}{Future work}
+Adapt $Q$ online; also put conformal bounds on obstacle predictions; use models that capture the input structure.
+\end{exampleblock}
+\end{frame}
+
+
+
+\begin{frame}{Conclusions}
+\begin{itemize}
+\item \textbf{Koopman} turns the model linear $\Rightarrow$ MPC is a QP, about \textbf{2\,ms} per step.
+\item \textbf{Conformal prediction} measures the model's error $\Rightarrow$ inflate obstacles by $Q$ $\Rightarrow$ safe with 98\% probability per step.
+\item The paper's experiments were \good{reproduced}: higher confidence means fewer collisions (0\% vs 11\% of runs), and the reference generator prevents stalling.
+\item The model must capture that the robot moves where it faces.
+\item The guarantee is reliable for the next step, weaker for the full plan.
+\end{itemize}
+\vspace{0.6em}
+\begin{exampleblock}{Key takeaway}
+Measure how wrong your model is, then keep that much extra distance: a simple, model-agnostic safety layer for learned controllers.
+\end{exampleblock}
+\end{frame}
+
+
+{\setbeamercolor{background canvas}{bg=iitm}
+\setbeamercolor{normal text}{fg=white}
+\begin{frame}[plain,noframenumbering]
+\centering\vfill
+{\Huge\bfseries\color{white} Thank you}\\[1em]
+{\Large\color{white} Questions?}\\[2em]
+{\small\color{white}Liang, Yang, Cai \& Vasile, \emph{Safe Navigation in Dynamic Environments Using Data-Driven Koopman Operators and Conformal Prediction}, arXiv:2504.00352}
+\vfill
+\end{frame}}
+
+\appendix
+
+\section{Backup slides}
+
+
+
+
+
+
+
+
+
+\begin{frame}{Design decisions the paper leaves open}
+\small
+\begin{center}
+\begin{tabular}{@{}p{3.2cm}p{4.6cm}p{5.6cm}@{}}
+\toprule
+Item & Paper & This work \\
+\midrule
+Lifted dynamics & $Az+Bu$, learned encoder & bilinear EDMD (main); deep Koopman and linear EDMD as comparisons \\
+Decoder & $g^{-1}$, unspecified & state in $z$ ($C=[I\ 0]$); linearised NN decoder for deep \\
+Calibration & ``deployment-like'' & 400 episodes, one random-time score each \\
+Score & $\norm{x-\hat x}$ & position error (since $h$ depends only on position) \\
+Reference generator & ``optimisation- or sampling-based'' & sampling-based, 72 directions \\
+Obstacle forecast & not stated & constant velocity \\
+Half-space point & current agent position & both variants compared \\
+Solver & Gurobi & OSQP QP, IPOPT (timing) \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+
+
+\begin{frame}{Backup: hyperparameters}
+\small
+\begin{columns}[T]
+\column{0.5\textwidth}
+\textbf{EDMD dictionary} ($p=11$)\\
+$(p^x,p^y,\theta,1,\cos\theta,\sin\theta,\cos2\theta,\sin2\theta,$ 3 Gaussian RBFs on position$)$; ridge $10^{-6}$; $10^4$ transitions.
+
+\vspace{0.5em}
+\textbf{Deep Koopman}\\
+Input $(p^x,p^y,\cos\theta,\sin\theta)$; encoder/decoder $4\to64\to64\to11$ (tanh); 400 trajectories $\times$ 50 steps; prediction horizon $T=10$; Adam, cosine LR $10^{-3}$, 8000 steps, batch 256; loss weights $(1,1,1,0.01)$.
+\column{0.46\textwidth}
+\textbf{MPC}\\
+$N=10$; position weight 10 (terminal 50); $R=\mathrm{diag}(0.1,0.05)$; $|v|\le1$\,m/s, $|\omega|\le2$\,rad/s; OSQP, tolerance $10^{-5}$.
+
+\vspace{0.5em}
+\textbf{Conformal}\\
+400 calibration episodes (200 for deep), 60 steps, 3 random moving obstacles, one score per episode; score = position error; $L=1$.
+
+\vspace{0.5em}
+\textbf{Monte Carlo}\\
+100 scenes, 4 obstacles, start--goal distance $\ge2.5$\,m, 300-step limit.
+\end{columns}
+\end{frame}
+\begin{frame}{Backup: the guarantee is for the next step only}
+\begin{columns}[c]
+\column{0.5\textwidth}
+\begin{itemize}
+\item $Q$ is measured on \textbf{one-step} errors, but the MPC uses it for predictions \textbf{up to 10 steps} ahead.
+\item Errors grow the further ahead you predict.
+\end{itemize}
+\vspace{0.4em}
+\textbf{Check on 400 new runs} (target 98\%):
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Error within $Q$ at\dots & how often \\
+\midrule
+step 1 & \good{99\%} \\
+step 10 & \bad{28\%} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\column{0.46\textwidth}
+\centering
+\includegraphics[width=\linewidth]{figs/coverage_horizon.png}
+\end{columns}
+\vspace{0.3em}
+Still safe in practice, because the MPC re-plans every step. \textbf{Fix:} a margin that grows along the horizon restores 97.5\%, at the cost of about 20\% slower trips.
+\end{frame}
+
+\end{document}

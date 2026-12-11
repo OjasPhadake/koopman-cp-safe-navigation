@@ -1,0 +1,8 @@
+numpy>=1.24
+scipy>=1.10
+matplotlib>=3.7
+cvxpy>=1.4
+osqp>=0.6
+casadi>=3.6      # only for scripts/04_timing.py
+jax>=0.4         # only for kcp/deepkoopman.py and scripts/05_deep_koopman.py
+optax>=0.1.7     # only for the deep Koopman model

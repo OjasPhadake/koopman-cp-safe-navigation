@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Trained weights (regenerate with scripts/05_deep_koopman.py)
+results/*.pkl
+results/*.log
+
+# LaTeX build files
+*.aux
+*.log
+*.nav
+*.out
+*.snm
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.vrb
+
+# The paper's own figures (copyright of the original authors)
+slides/figs/paper_figure_*.png
+
+# Personal presentation files
+*.pdfpc
+*.pdfpc~
+speaker_notes*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*~

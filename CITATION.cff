@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite it and the original paper below."
+title: "Safe Navigation with Koopman Operators and Conformal Prediction: a reproduction"
+authors:
+  - family-names: Phadake
+    given-names: Ojas
+license: MIT
+repository-code: "https://github.com/OjasPhadake/koopman-cp-safe-navigation"
+date-released: 2026-12-11
+references:
+  - type: conference-paper
+    title: "Safe Navigation in Dynamic Environments Using Data-Driven Koopman Operators and Conformal Prediction"
+    authors:
+      - family-names: Liang
+        given-names: Kaier
+      - family-names: Yang
+        given-names: Guang
+      - family-names: Cai
+        given-names: Mingyu
+      - family-names: Vasile
+        given-names: Cristian-Ioan
+    collection-title: "American Control Conference (ACC)"
+    year: 2026
+    start: 1725
+    end: 1731
+    identifiers:
+      - type: other
+        value: "arXiv:2504.00352"

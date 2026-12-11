@@ -1,0 +1,18 @@
+{
+  "IPOPT, half-space (linear) constraints": {
+    "mean_ms": 22.26800150168255,
+    "median_ms": 19.924922999990713,
+    "p95_ms": 35.900384799984415
+  },
+  "IPOPT, distance (nonlinear) constraints": {
+    "mean_ms": 38.190312819698185,
+    "median_ms": 34.78114799997911,
+    "p95_ms": 61.73861600003079
+  },
+  "OSQP QP, half-space constraints": {
+    "mean_ms": 2.6415873970588235,
+    "median_ms": 2.188415,
+    "p95_ms": 4.849327249999999
+  },
+  "speedup_linear_vs_nonlinear_pct": 41.69201596537608
+}
